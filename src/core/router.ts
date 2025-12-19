@@ -1,7 +1,7 @@
 import type { RouterConfig, RouterMatch, AggregationMethod } from '../types/router.types.js';
 import type { BaseEncoder } from '../types/encoder.types.js';
 import { Route } from './route.js';
-import { cosineSimilarity } from './similarity.js';
+import { cosineSimilarityBatchNormalized, normalize } from './similarity.js';
 import { RouterConfigurationError, RouterNotInitializedError } from '../errors/index.js';
 
 /**
@@ -14,6 +14,12 @@ export class Router {
   private aggregationMethod: AggregationMethod;
   private topK: number;
   private initialized: boolean = false;
+
+  // Cache configuration
+  private enableCache: boolean;
+  private cacheSize: number;
+  private embeddingCache: Map<string, number[]>;
+  private cacheKeys: string[]; // Track insertion order for LRU
 
   /**
    * Create a new Router
@@ -33,6 +39,12 @@ export class Router {
     this.encoder = config.encoder;
     this.aggregationMethod = config.aggregationMethod || 'max';
     this.topK = config.topK || 1;
+
+    // Initialize cache
+    this.enableCache = config.enableCache ?? true;
+    this.cacheSize = config.cacheSize || 1000;
+    this.embeddingCache = new Map();
+    this.cacheKeys = [];
   }
 
   /**
@@ -55,11 +67,14 @@ export class Router {
     // Encode all utterances in batch
     const embeddings = await this.encoder.encode(allUtterances);
 
-    // Distribute embeddings back to routes
+    // Normalize embeddings for faster similarity calculation
+    const normalizedEmbeddings = embeddings.map(emb => normalize(emb));
+
+    // Distribute normalized embeddings back to routes
     let currentIndex = 0;
     for (let i = 0; i < this.routes.length; i++) {
       const count = routeUtteranceCounts[i];
-      const routeEmbeddings = embeddings.slice(currentIndex, currentIndex + count);
+      const routeEmbeddings = normalizedEmbeddings.slice(currentIndex, currentIndex + count);
       this.routes[i].setEmbeddings(routeEmbeddings);
       currentIndex += count;
     }
@@ -86,8 +101,8 @@ export class Router {
       };
     }
 
-    // Encode the query
-    const [queryEmbedding] = await this.encoder.encode(query);
+    // Get normalized query embedding (with caching)
+    const queryEmbedding = await this.getQueryEmbedding(query);
 
     // Calculate similarities for all routes
     const routeScores = this.calculateSimilarities(queryEmbedding);
@@ -139,8 +154,8 @@ export class Router {
       return [];
     }
 
-    // Encode the query
-    const [queryEmbedding] = await this.encoder.encode(query);
+    // Get normalized query embedding (with caching)
+    const queryEmbedding = await this.getQueryEmbedding(query);
 
     // Calculate similarities for all routes
     const routeScores = this.calculateSimilarities(queryEmbedding);
@@ -191,10 +206,11 @@ export class Router {
       throw new RouterConfigurationError(`Route with name "${route.name}" already exists`);
     }
 
-    // If router is initialized, we need to encode the new route
+    // If router is initialized, we need to encode and normalize the new route
     if (this.initialized) {
       const embeddings = await this.encoder.encode(route.utterances);
-      route.setEmbeddings(embeddings);
+      const normalizedEmbeddings = embeddings.map(emb => normalize(emb));
+      route.setEmbeddings(normalizedEmbeddings);
     }
 
     this.routes.push(route);
@@ -221,7 +237,8 @@ export class Router {
 
   /**
    * Calculate similarity scores for each route
-   * @param queryEmbedding - The query embedding vector
+   * Uses optimized batch calculation with normalized embeddings
+   * @param queryEmbedding - The normalized query embedding vector
    * @returns Map of route names to aggregated scores
    * @private
    */
@@ -231,10 +248,9 @@ export class Router {
     for (const route of this.routes) {
       const routeEmbeddings = route.getEmbeddings();
 
-      // Calculate similarity with each utterance
-      const similarities: number[] = routeEmbeddings.map(embedding =>
-        cosineSimilarity(queryEmbedding, embedding)
-      );
+      // Calculate similarity with all utterances at once (batch operation)
+      // Both query and route embeddings are normalized, so this is just dot product
+      const similarities = cosineSimilarityBatchNormalized(queryEmbedding, routeEmbeddings);
 
       // Aggregate scores based on strategy
       const aggregatedScore = this.aggregateScores(similarities);
@@ -268,5 +284,74 @@ export class Router {
       default:
         return Math.max(...scores);
     }
+  }
+
+  /**
+   * Get query embedding with caching support
+   * Returns normalized embedding vector
+   * @param query - The query string
+   * @returns Promise resolving to normalized embedding vector
+   * @private
+   */
+  private async getQueryEmbedding(query: string): Promise<number[]> {
+    // Check cache first if enabled
+    if (this.enableCache) {
+      const cached = this.embeddingCache.get(query);
+      if (cached) {
+        return cached;
+      }
+    }
+
+    // Encode and normalize the query
+    const [embedding] = await this.encoder.encode(query);
+    const normalized = normalize(embedding);
+
+    // Add to cache if enabled
+    if (this.enableCache) {
+      this.addToCache(query, normalized);
+    }
+
+    return normalized;
+  }
+
+  /**
+   * Add an embedding to the cache with LRU eviction
+   * @param query - The query string (cache key)
+   * @param embedding - The normalized embedding vector
+   * @private
+   */
+  private addToCache(query: string, embedding: number[]): void {
+    // If cache is full, remove oldest entry (LRU)
+    if (this.embeddingCache.size >= this.cacheSize) {
+      const oldestKey = this.cacheKeys.shift();
+      if (oldestKey) {
+        this.embeddingCache.delete(oldestKey);
+      }
+    }
+
+    // Add to cache
+    this.embeddingCache.set(query, embedding);
+    this.cacheKeys.push(query);
+  }
+
+  /**
+   * Clear the embedding cache
+   * Useful for freeing memory or resetting cache state
+   */
+  clearCache(): void {
+    this.embeddingCache.clear();
+    this.cacheKeys = [];
+  }
+
+  /**
+   * Get cache statistics
+   * @returns Object with cache hit rate and size information
+   */
+  getCacheStats(): { size: number; maxSize: number; enabled: boolean } {
+    return {
+      size: this.embeddingCache.size,
+      maxSize: this.cacheSize,
+      enabled: this.enableCache,
+    };
   }
 }

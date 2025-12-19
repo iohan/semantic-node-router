@@ -22,6 +22,12 @@ export interface RouterConfig {
 
   /** Return top K matches instead of just best match (default: 1) */
   topK?: number;
+
+  /** Enable embedding cache for queries (default: true) */
+  enableCache?: boolean;
+
+  /** Maximum number of cached embeddings (default: 1000) */
+  cacheSize?: number;
 }
 
 /**

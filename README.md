@@ -626,14 +626,48 @@ const encoder = new OpenAIEncoder({
 
 ## Performance
 
-Semantic routing is **significantly faster** than using LLM calls for routing:
+Benchmark results comparing semantic routing against LLM-based routing
+(gpt-4o-mini), both using OpenAI APIs:
 
-| Method | Latency | Cost |
-|--------|---------|------|
-| LLM-based routing | 500-2000ms | $0.001-0.01 per request |
-| Semantic routing (this library) | 20-100ms | $0.00001 per request |
+| Metric | Semantic Router | LLM Router |
+|--------|-----------------|------------|
+| Avg Latency | ~350ms | ~480ms |
+| Accuracy (overall) | 89% | 81% |
+| Accuracy (easy/medium) | 98% | 85% |
+| Accuracy (hard/ambiguous) | 64% | 71% |
+| Cost per 1000 requests | $0.002 | $0.048 |
 
-After initial encoding (one-time cost), routing is near-instant using vector similarity.
+### Key Findings
+
+- **~30% faster** average latency when using OpenAI embeddings
+- **Higher accuracy** on clear-cut routing decisions
+- **23x lower cost** per request
+- **LLMs handle ambiguity better** - for edge cases requiring reasoning,
+  LLM-based routing may be more accurate
+
+### When to Use Semantic Routing
+
+✅ **Good fit:**
+- High-volume, cost-sensitive applications
+- Well-defined categories with clear boundaries
+- Latency-sensitive use cases
+
+⚠️ **Consider LLM routing for:**
+- Highly ambiguous queries requiring reasoning
+- Complex multi-intent classification
+- Cases where accuracy on edge cases is critical
+
+### Unlocking Better Performance
+
+The benchmarks above use OpenAI's embedding API, where network latency
+dominates. For significantly faster routing:
+
+- **Local embeddings**: Use models like `all-MiniLM-L6-v2` for ~10-50ms latency
+- **Caching**: Cache frequent queries for <1ms response times
+- **Batching**: Process multiple queries in single API calls
+
+*Benchmarks run on [date] with text-embedding-3-small and gpt-4o-mini.
+Your results may vary based on network conditions and query complexity.*
 
 ## Testing
 

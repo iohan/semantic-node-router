@@ -112,3 +112,44 @@ export function cosineSimilarityBatch(
     return dot / (queryMag * vecMag);
   });
 }
+
+/**
+ * Calculate cosine similarity between normalized vectors
+ * Much faster than regular cosineSimilarity since magnitudes are already 1
+ * IMPORTANT: Both vectors must be pre-normalized (unit length)
+ *
+ * @param vecA - First normalized vector
+ * @param vecB - Second normalized vector
+ * @returns Cosine similarity score (just the dot product)
+ * @throws Error if vectors have different lengths
+ */
+export function cosineSimilarityNormalized(vecA: number[], vecB: number[]): number {
+  if (vecA.length !== vecB.length) {
+    throw new Error(`Vectors must have the same length. Got ${vecA.length} and ${vecB.length}`);
+  }
+
+  // For normalized vectors, cosine similarity is just the dot product
+  return dotProduct(vecA, vecB);
+}
+
+/**
+ * Calculate cosine similarity between one normalized query vector and multiple normalized vectors
+ * Optimized version that assumes all vectors are pre-normalized to unit length
+ *
+ * @param query - Normalized query vector
+ * @param vectors - Array of normalized vectors to compare against
+ * @returns Array of similarity scores
+ */
+export function cosineSimilarityBatchNormalized(
+  query: number[],
+  vectors: number[][]
+): number[] {
+  return vectors.map(vec => {
+    if (vec.length !== query.length) {
+      throw new Error(`All vectors must have the same length as query. Query: ${query.length}, Vector: ${vec.length}`);
+    }
+
+    // For normalized vectors, cosine similarity is just the dot product
+    return dotProduct(query, vec);
+  });
+}
