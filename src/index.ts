@@ -11,6 +11,7 @@ export { Router } from './core/router.js';
 // Encoders
 export { BaseEncoder } from './encoders/base.encoder.js';
 export { OpenAIEncoder } from './encoders/openai.encoder.js';
+export { TransformersEncoder } from './encoders/transformers.encoder.js';
 
 // Errors
 export {
@@ -34,6 +35,7 @@ export type {
   Embedding,
 } from './types/index.js';
 export type { OpenAIEncoderConfig } from './encoders/openai.encoder.js';
+export type { TransformersEncoderConfig } from './encoders/transformers.encoder.js';
 
 // Utilities (for advanced users)
 export {

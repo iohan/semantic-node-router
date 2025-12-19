@@ -9,7 +9,8 @@ Semantic routing uses vector embeddings to make fast routing decisions based on 
 ## Features
 
 - **Fast Routing**: Uses vector similarity (cosine similarity) for instant route matching
-- **Embedding Providers**: Currently supports OpenAI embeddings, with plans for additional providers in the future
+- **Multiple Embedding Providers**: OpenAI API and local Transformers.js models
+- **Offline Support**: Use Transformers.js for completely offline, local embeddings
 - **Type-Safe**: Written in TypeScript with full type definitions
 - **Flexible Aggregation**: Max, mean, or sum aggregation strategies
 - **Dynamic Routes**: Add or remove routes at runtime
@@ -28,9 +29,16 @@ npm install semantic-node-router
 Install the provider you want to use:
 
 ```bash
-# For OpenAI
+# For OpenAI (cloud-based, requires API key)
 npm install openai
+
+# For Transformers.js (local, offline, no API key needed)
+npm install @huggingface/transformers
 ```
+
+**Choosing a Provider:**
+- **OpenAI**: Higher accuracy, requires internet and API key, ~350ms latency, ~$0.002/1K requests
+- **Transformers.js**: Free, offline, ~10-50ms latency, ~80MB model download
 
 ## Quick Start
 
@@ -103,6 +111,55 @@ const encoder = new OpenAIEncoder({
 - `text-embedding-3-small` (default) - Fast and efficient
 - `text-embedding-3-large` - Higher accuracy
 - `text-embedding-ada-002` - Legacy model
+
+#### TransformersEncoder
+
+Use local Hugging Face models for offline, free embeddings with no API key required.
+
+```typescript
+import { TransformersEncoder } from 'semantic-node-router';
+
+const encoder = new TransformersEncoder({
+  modelName: 'Xenova/all-MiniLM-L6-v2', // Default - fast and lightweight
+  quantized: true, // Default - uses smaller quantized models
+  scoreThreshold: 0.5, // Default
+  cacheDir: './models', // Optional - custom model cache directory
+  device: 'cpu' // Default - 'cpu' or 'gpu'
+});
+
+// IMPORTANT: Must initialize before use
+await encoder.initialize(); // Loads model (1-10s, one-time)
+```
+
+**Supported Models:**
+- `Xenova/all-MiniLM-L6-v2` (default) - 384-dim, ~80MB quantized, best balance
+- `Xenova/all-mpnet-base-v2` - 768-dim, ~160MB quantized, higher accuracy
+- Any Sentence Transformer model from Hugging Face
+
+**Key Features:**
+- ✅ **No API key needed** - completely free
+- ✅ **Offline operation** - works without internet after initial download
+- ✅ **Fast inference** - 10-50ms vs 350ms for OpenAI
+- ✅ **Privacy** - data never leaves your machine
+- ⚠️ **Model download** - First run downloads ~80-160MB model
+- ⚠️ **Memory usage** - Model stays loaded in memory (~200-400MB)
+
+**Example Usage:**
+
+```typescript
+import { Router, Route, TransformersEncoder } from 'semantic-node-router';
+
+// Create and initialize encoder
+const encoder = new TransformersEncoder();
+await encoder.initialize(); // Load model first!
+
+// Create router
+const router = new Router({ routes, encoder });
+await router.initialize(); // Encode utterances
+
+// Route queries (fast!)
+const result = await router.route('my query'); // ~10-50ms
+```
 
 ### Route
 
@@ -388,6 +445,7 @@ See the [`examples/`](./examples) directory for complete examples:
 
 - [`basic-routing.ts`](./examples/basic-routing.ts) - Core functionality demonstration
 - [`openai-example.ts`](./examples/openai-example.ts) - Customer support routing with OpenAI
+- [`transformers-example.ts`](./examples/transformers-example.ts) - Local offline routing with Transformers.js
 
 ## Use Cases
 
@@ -626,48 +684,73 @@ const encoder = new OpenAIEncoder({
 
 ## Performance
 
-Benchmark results comparing semantic routing against LLM-based routing
-(gpt-4o-mini), both using OpenAI APIs:
+We benchmarked semantic routing against LLM-based routing across 56 test cases
+with varying difficulty levels.
 
-| Metric | Semantic Router | LLM Router |
-|--------|-----------------|------------|
-| Avg Latency | ~350ms | ~480ms |
-| Accuracy (overall) | 89% | 81% |
-| Accuracy (easy/medium) | 98% | 85% |
-| Accuracy (hard/ambiguous) | 64% | 71% |
-| Cost per 1000 requests | $0.002 | $0.048 |
+### Results Summary
+
+| Method | Avg Latency | P95 Latency | Accuracy | Cost/1000 req |
+|--------|-------------|-------------|----------|---------------|
+| **Local embeddings** (Transformers.js) | **~5ms** | ~10ms | 77% | Free |
+| **OpenAI embeddings** (text-embedding-3-small) | ~320ms | ~565ms | **89%** | $0.002 |
+| **LLM routing** (gpt-4o-mini) | ~450ms | ~620ms | 81% | $0.048 |
 
 ### Key Findings
 
-- **~30% faster** average latency when using OpenAI embeddings
-- **Higher accuracy** on clear-cut routing decisions
-- **23x lower cost** per request
-- **LLMs handle ambiguity better** - for edge cases requiring reasoning,
-  LLM-based routing may be more accurate
+**Local embeddings (Transformers.js)** deliver:
+- ⚡ **~70x faster** than OpenAI embeddings
+- ⚡ **~90x faster** than LLM routing
+- 💰 **Zero API costs**
+- ✅ **100% accuracy** on straightforward queries
+- ⚠️ Lower accuracy on nuanced/ambiguous queries (77% overall)
 
-### When to Use Semantic Routing
+**OpenAI embeddings** deliver:
+- 🎯 **Best overall accuracy** (89%)
+- ⚡ ~30% faster than LLM routing
+- 💰 23x cheaper than LLM routing
 
-✅ **Good fit:**
-- High-volume, cost-sensitive applications
-- Well-defined categories with clear boundaries
-- Latency-sensitive use cases
+### Accuracy by Query Complexity
 
-⚠️ **Consider LLM routing for:**
-- Highly ambiguous queries requiring reasoning
-- Complex multi-intent classification
-- Cases where accuracy on edge cases is critical
+| Complexity | Local | OpenAI | LLM |
+|------------|-------|--------|-----|
+| **Easy** (exact matches) | 100% | 100% | 92% |
+| **Medium** (paraphrases) | 71% | 96% | 79% |
+| **Hard** (ambiguous) | 57% | 64% | 71% |
 
-### Unlocking Better Performance
+### Choosing the Right Approach
 
-The benchmarks above use OpenAI's embedding API, where network latency
-dominates. For significantly faster routing:
+| Use Case | Recommended | Why |
+|----------|-------------|-----|
+| High-volume, cost-sensitive | Local embeddings | Free, <5ms latency |
+| Production with clear intents | Local embeddings | Speed + accuracy on typical queries |
+| Complex/ambiguous routing | OpenAI embeddings | Best accuracy |
+| Maximum accuracy on edge cases | LLM routing | Reasoning capability |
+| Offline/edge deployment | Local embeddings | No network required |
 
-- **Local embeddings**: Use models like `all-MiniLM-L6-v2` for ~10-50ms latency
-- **Caching**: Cache frequent queries for <1ms response times
-- **Batching**: Process multiple queries in single API calls
+### Hybrid Approach
 
-*Benchmarks run on [date] with text-embedding-3-small and gpt-4o-mini.
-Your results may vary based on network conditions and query complexity.*
+For optimal results, consider a hybrid strategy:
+```typescript
+async function smartRoute(query: string) {
+  // Fast first-pass with local embeddings
+  const localResult = await localRouter.route(query);
+
+  // If confidence is high, use it
+  if (localResult.score > 0.85) {
+    return localResult;
+  }
+
+  // Fall back to OpenAI for uncertain cases
+  return await openaiRouter.route(query);
+}
+```
+
+This gives you <5ms latency for ~80% of queries while maintaining high accuracy.
+
+---
+
+*Benchmarks performed with Xenova/all-MiniLM-L6-v2 (local), text-embedding-3-small (OpenAI),
+and gpt-4o-mini (LLM). Results may vary based on hardware, network conditions, and query distribution.*
 
 ## Testing
 
@@ -716,13 +799,15 @@ MIT
 
 ## Roadmap
 
+- [x] **Local embedding models** (Transformers.js support) ✅
+- [x] **Caching layer for embeddings** (LRU cache) ✅
 - [ ] Vector database integration (Pinecone, Qdrant, Weaviate)
 - [ ] Dynamic routes with function calling
 - [ ] Multi-modal support (text + images)
-- [ ] Additional embedding providers (HuggingFace, local models)
-- [ ] Caching layer for embeddings
+- [ ] Additional embedding providers (Cohere, Vertex AI)
 - [ ] Automatic threshold optimization
 - [ ] CLI tool for testing routes
+- [ ] Streaming support for real-time routing
 
 ## Support
 
