@@ -1,4 +1,3 @@
-import OpenAI from 'openai';
 import { BaseEncoder } from './base.encoder.js';
 import { retryWithBackoff } from '../utils/retry.js';
 import {
@@ -7,6 +6,28 @@ import {
   RateLimitError,
   ValidationError,
 } from '../errors/index.js';
+
+/**
+ * OpenAI embedding response data item
+ */
+interface OpenAIEmbeddingData {
+  embedding: number[];
+  index: number;
+  object: string;
+}
+
+/**
+ * OpenAI embeddings API response
+ */
+interface OpenAIEmbeddingsResponse {
+  data: OpenAIEmbeddingData[];
+  model: string;
+  object: string;
+  usage: {
+    prompt_tokens: number;
+    total_tokens: number;
+  };
+}
 
 /**
  * Configuration for OpenAI encoder
@@ -31,15 +52,17 @@ export interface OpenAIEncoderConfig {
 /**
  * OpenAI encoder implementation
  * Uses OpenAI's embedding models to convert text to vectors
+ * Requires openai peer dependency
  */
 export class OpenAIEncoder extends BaseEncoder {
   readonly name: string;
   readonly scoreThreshold: number;
 
-  private client: OpenAI;
+  private client: any = null;
   private model: string;
   private dimensions?: number;
   private maxRetries: number;
+  private apiKey: string;
 
   /**
    * Create a new OpenAI encoder
@@ -58,7 +81,7 @@ export class OpenAIEncoder extends BaseEncoder {
       );
     }
 
-    this.client = new OpenAI({ apiKey });
+    this.apiKey = apiKey;
     this.model = config.model || 'text-embedding-3-small';
     this.scoreThreshold = config.scoreThreshold ?? 0.3;
     this.dimensions = config.dimensions;
@@ -67,15 +90,47 @@ export class OpenAIEncoder extends BaseEncoder {
   }
 
   /**
+   * Dynamically import openai package
+   * This allows the package to work even if the peer dependency is not installed
+   * @private
+   */
+  private async loadOpenAI(): Promise<any> {
+    try {
+      const openaiModule = await import('openai');
+      return openaiModule.default;
+    } catch (error) {
+      throw new EncodingError(
+        'OpenAI package is not installed. Install it with: npm install openai',
+        'openai',
+        error instanceof Error ? error : undefined
+      );
+    }
+  }
+
+  /**
+   * Ensure OpenAI client is initialized
+   * @private
+   */
+  private async ensureClient(): Promise<void> {
+    if (!this.client) {
+      const OpenAI = await this.loadOpenAI();
+      this.client = new OpenAI({ apiKey: this.apiKey });
+    }
+  }
+
+  /**
    * Encode one or more texts into embedding vectors
    * @param texts - Single text string or array of texts
    * @returns Promise resolving to 2D array of embeddings
    * @throws ValidationError if all input texts are empty
-   * @throws EncodingError if encoding fails
+   * @throws EncodingError if encoding fails or openai package is not installed
    * @throws AuthenticationError if API authentication fails
    * @throws RateLimitError if rate limit is exceeded
    */
   async encode(texts: string | string[]): Promise<number[][]> {
+    // Ensure client is loaded
+    await this.ensureClient();
+
     const textsArray = Array.isArray(texts) ? texts : [texts];
 
     if (textsArray.length === 0) {
@@ -106,9 +161,9 @@ export class OpenAIEncoder extends BaseEncoder {
             model: this.model,
             input: texts,
             ...(this.dimensions && { dimensions: this.dimensions }),
-          });
+          }) as OpenAIEmbeddingsResponse;
 
-          return response.data.map(item => item.embedding);
+          return response.data.map((item: OpenAIEmbeddingData) => item.embedding);
         } catch (error) {
           // Classify and throw appropriate error type
           const errorMessage = error instanceof Error ? error.message : String(error);

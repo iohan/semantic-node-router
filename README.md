@@ -16,7 +16,7 @@ Semantic routing uses vector embeddings to make fast routing decisions based on 
 - **Dynamic Routes**: Add or remove routes at runtime
 - **Top-K Routing**: Get multiple best matches
 - **Custom Thresholds**: Set confidence thresholds per route or globally
-- **Zero Dependencies** (for core): Embedding providers are optional peer dependencies
+- **Zero Dependencies**: Embedding providers (OpenAI and Transformers.js) are optional peer dependencies
 
 ## Installation
 
@@ -26,7 +26,7 @@ npm install semantic-node-router
 
 ### Embedding Providers
 
-Install the provider you want to use:
+**Both embedding providers are optional.** Install the one you want to use:
 
 ```bash
 # For OpenAI (cloud-based, requires API key)

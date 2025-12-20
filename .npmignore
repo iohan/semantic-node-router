@@ -12,3 +12,4 @@ tsup.config.ts
 coverage/
 node_modules/
 .env
+.github/
