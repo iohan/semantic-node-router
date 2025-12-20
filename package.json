@@ -1,6 +1,6 @@
 {
   "name": "semantic-node-router",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Superfast semantic routing for Node.js using vector embeddings",
   "type": "module",
   "main": "./dist/index.js",
@@ -52,7 +52,7 @@
   "bugs": {
     "url": "https://github.com/iohan/semantic-node-router/issues"
   },
-  "homepage": "https://github.com/iohan/semantic-node-router#readme",
+  "homepage": "https://semantic-node-router.up.railway.app/",
   "engines": {
     "node": ">=18.0.0"
   },

@@ -107,7 +107,6 @@ export class TransformersEncoder extends BaseEncoder {
    */
   private async loadTransformers(): Promise<any> {
     try {
-      // @ts-expect-error - Optional peer dependency, may not be installed
       return await import('@huggingface/transformers');
     } catch (error) {
       throw new EncodingError(
