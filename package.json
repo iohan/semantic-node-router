@@ -1,6 +1,6 @@
 {
   "name": "semantic-node-router",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Superfast semantic routing for Node.js using vector embeddings",
   "type": "module",
   "main": "./dist/index.js",
